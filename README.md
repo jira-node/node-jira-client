@@ -8,9 +8,6 @@ A node.js module, which provides an object oriented wrapper for the Jira Rest AP
 [![npm](https://img.shields.io/npm/v/jira-client.svg)](https://www.npmjs.com/package/jira-client)
 [![Downloads](https://img.shields.io/npm/dm/jira-client.svg)](https://npmjs.com/jira-client)
 [![Install Size](https://packagephobia.now.sh/badge?p=jira-client)](https://packagephobia.now.sh/result?p=jira-client)
-[![dependency Status](https://david-dm.org/jira-node/node-jira-client/status.svg)](https://david-dm.org/jira-node/node-jira-client)
-[![devDependency Status](https://david-dm.org/jira-node/node-jira-client/dev-status.svg)](https://david-dm.org/jira-node/node-jira-client?type=dev)
-
 ## Installation ##
 
 Install with the node package manager [npm](http://npmjs.org):
@@ -18,6 +15,8 @@ Install with the node package manager [npm](http://npmjs.org):
 ```shell
 $ npm install jira-client
 ```
+
+**Requires Node.js >= 18.**
 
 ## Examples ##
 

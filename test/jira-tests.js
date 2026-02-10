@@ -1,7 +1,5 @@
 import { expect } from 'chai';
-import rewire from 'rewire';
-
-const JiraApi = rewire('../src/jira');
+import JiraApi from '../src/jira';
 
 function getOptions(options) {
   const actualOptions = options || {};
@@ -13,7 +11,7 @@ function getOptions(options) {
     password: actualOptions.password || 'somepassword',
     apiVersion: actualOptions.apiVersion || '2.0',
     base: actualOptions.base || '',
-    strictSSL: actualOptions.hasOwnProperty('strictSSL') ? actualOptions.strictSSL : true,
+    strictSSL: Object.hasOwn(actualOptions, 'strictSSL') ? actualOptions.strictSSL : true,
     request: actualOptions.request,
     oauth: actualOptions.oauth || null,
     intermediatePath: actualOptions.intermediatePath,
@@ -250,17 +248,12 @@ describe('Jira API Tests', () => {
 
   describe('doRequest Tests', () => {
     it('doRequest functions properly in the average case', async () => {
-      // eslint-disable-next-line no-underscore-dangle
-      const revert = JiraApi.__set__('_request', (uri, options, callback) => {
-        callback(undefined, { body: 'Successful response!' });
-      });
-
-      const jira = new JiraApi(getOptions());
+      const jira = new JiraApi(getOptions({
+        request: async () => 'Successful response!',
+      }));
 
       const response = await jira.doRequest({});
       response.should.eql('Successful response!');
-
-      revert();
     });
 
     it('doRequest authenticates properly when specified', async () => {
@@ -297,68 +290,54 @@ describe('Jira API Tests', () => {
     });
 
     it('doRequest throws an error properly', async () => {
-      // eslint-disable-next-line no-underscore-dangle
-      const revert = JiraApi.__set__('_request', (uri, options, callback) => {
-        callback({
-          body: JSON.stringify({
-            errorMessages: ['some error to throw'],
-          }),
-        });
-      });
-
-      const jira = new JiraApi(getOptions());
+      const jira = new JiraApi(getOptions({
+        request: async () => {
+          // eslint-disable-next-line no-throw-literal
+          throw {
+            body: JSON.stringify({
+              errorMessages: ['some error to throw'],
+            }),
+          };
+        },
+      }));
 
       await jira.doRequest({})
         .should.eventually.be.rejectedWith('{"body":"{\\"errorMessages\\":[\\"some error to throw\\"]}"}');
-
-      revert();
     });
 
     it('doRequest throws a list of errors properly', async () => {
-      // eslint-disable-next-line no-underscore-dangle
-      const revert = JiraApi.__set__('_request', (uri, options, callback) => {
-        callback({
-          body:
-            JSON.stringify({ errorMessages: ['some error to throw', 'another error'] }),
-        });
-      });
-
-      const jira = new JiraApi(getOptions());
+      const jira = new JiraApi(getOptions({
+        request: async () => {
+          // eslint-disable-next-line no-throw-literal
+          throw {
+            body: JSON.stringify({ errorMessages: ['some error to throw', 'another error'] }),
+          };
+        },
+      }));
 
       await jira.doRequest({})
         .should.eventually.be.rejectedWith('{"body":"{\\"errorMessages\\":[\\"some error to throw\\",\\"another error\\"]}"}');
-
-      revert();
     });
 
     it('doRequest does not throw an error on empty response', async () => {
-      // eslint-disable-next-line no-underscore-dangle
-      const revert = JiraApi.__set__('_request', (uri, options, callback) => {
-        callback(undefined, {
-          body: undefined,
-        });
-      });
-
-      const jira = new JiraApi(getOptions());
+      const jira = new JiraApi(getOptions({
+        request: async () => undefined,
+      }));
 
       const response = await jira.doRequest({});
       expect(response).to.be.undefined;
-
-      revert();
     });
 
     it('doRequest throws an error when request failed', async () => {
-      // eslint-disable-next-line no-underscore-dangle
-      const revert = JiraApi.__set__('_request', (uri, options, callback) => {
-        callback('This is an error message', undefined);
-      });
-
-      const jira = new JiraApi(getOptions());
+      const jira = new JiraApi(getOptions({
+        request: async () => {
+          // eslint-disable-next-line no-throw-literal
+          throw 'This is an error message';
+        },
+      }));
 
       await jira.doRequest({})
         .should.eventually.be.rejectedWith('This is an error message');
-
-      revert();
     });
   });
 

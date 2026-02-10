@@ -1,24 +1,125 @@
 import url from 'url';
+import https from 'https';
+import crypto from 'crypto';
+import axios from 'axios';
+import OAuth from 'oauth-1.0a';
+import FormData from 'form-data';
 
-// Need to use require here for testing
-// eslint-disable-next-line no-underscore-dangle
-const _request = require('postman-request');
+/**
+ * Translates request-style options into an axios call and returns the response body.
+ * Serves as the default HTTP request function when no custom request is provided.
+ * @param {object} requestOptions - Options in the request-library format
+ * @returns {Promise} Resolves with the response body
+ */
+async function request(requestOptions) {
+  const {
+    uri,
+    method = 'GET',
+    body,
+    json,
+    auth,
+    oauth,
+    ca,
+    rejectUnauthorized,
+    encoding,
+    formData,
+    timeout,
+    headers = {},
+    qs,
+  } = requestOptions;
 
-function request(uri, options) {
-  return new Promise((resolve, reject) => {
-    _request(uri, options, (err, httpResponse) => {
-      if (err) {
-        reject(err);
-      } else {
-        if (httpResponse.statusCode >= 400) {
-          reject(httpResponse.body);
-        }
+  const config = {
+    url: uri,
+    method,
+    headers: { ...headers },
+  };
 
-        // for compatibility with request-promise
-        resolve(httpResponse.body);
-      }
+  if (timeout) {
+    config.timeout = timeout;
+  }
+
+  // Binary response mode (e.g. attachment downloads)
+  if (json === false && encoding === null) {
+    config.responseType = 'arraybuffer';
+  }
+
+  // Request body
+  if (body !== undefined) {
+    config.data = body;
+  }
+
+  // Query string params (qs property from request-style options)
+  if (qs) {
+    config.params = qs;
+  }
+
+  // OAuth 1.0 authentication
+  if (oauth) {
+    const hashFunction = oauth.signature_method === 'RSA-SHA1'
+      // For RSA-SHA1 the signing key is the raw RSA private key, NOT the
+      // percent-encoded "consumer_secret&token_secret" that oauth-1.0a passes
+      // as `key`.  We capture `oauth.consumer_secret` (the PEM private key)
+      // directly so crypto.createSign can parse it.
+      ? (baseString) => crypto.createSign('RSA-SHA1').update(baseString).sign(oauth.consumer_secret, 'base64')
+      : (baseString, key) => crypto.createHmac('sha1', key).update(baseString).digest('base64');
+
+    const oauthInstance = new OAuth({
+      consumer: {
+        key: oauth.consumer_key,
+        secret: oauth.consumer_secret,
+      },
+      signature_method: oauth.signature_method,
+      hash_function: hashFunction,
     });
-  });
+
+    const oauthHeader = oauthInstance.toHeader(
+      oauthInstance.authorize(
+        { url: uri, method },
+        { key: oauth.token, secret: oauth.token_secret },
+      ),
+    );
+
+    Object.assign(config.headers, oauthHeader);
+  } else if (auth) {
+    if (auth.bearer) {
+      config.headers.Authorization = `Bearer ${auth.bearer}`;
+    } else if (auth.user !== undefined || auth.pass !== undefined) {
+      config.auth = {
+        username: auth.user || '',
+        password: auth.pass || '',
+      };
+    }
+  }
+
+  // SSL options - only create custom agent when needed
+  if (ca !== undefined || rejectUnauthorized === false) {
+    const agentOptions = {};
+    if (ca !== undefined) agentOptions.ca = ca;
+    if (rejectUnauthorized !== undefined) agentOptions.rejectUnauthorized = rejectUnauthorized;
+    config.httpsAgent = new https.Agent(agentOptions);
+  }
+
+  // Multipart form data (file uploads)
+  if (formData) {
+    const form = new FormData();
+    Object.keys(formData).forEach((key) => {
+      form.append(key, formData[key]);
+    });
+    config.data = form;
+    Object.assign(config.headers, form.getHeaders());
+  }
+
+  try {
+    const response = await axios(config);
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      // Server responded with non-2xx status
+      throw error.response.data;
+    }
+    // Network error, timeout, etc.
+    throw error;
+  }
 }
 /**
  * @name JiraApi
@@ -39,7 +140,7 @@ export default class JiraApi {
     this.apiVersion = options.apiVersion || '2';
     this.base = options.base || '';
     this.intermediatePath = options.intermediatePath;
-    this.strictSSL = options.hasOwnProperty('strictSSL') ? options.strictSSL : true;
+    this.strictSSL = Object.hasOwn(options, 'strictSSL') ? options.strictSSL : true;
     // This is so we can fake during unit tests
     this.request = options.request || request;
     this.webhookVersion = options.webHookVersion || '1.0';
@@ -99,7 +200,7 @@ export default class JiraApi {
    * @property {boolean} [strictSSL=true] - Does this tool require each request to be
    * authenticated?  Defaults to true.
    * @property {function} [request] - What method does this tool use to make its requests?
-   * Defaults to request from request-promise
+   * Defaults to an axios-based adapter
    * @property {number} [timeout] - Integer containing the number of milliseconds to wait for a
    * server to send response headers (and start the response body) before aborting the request. Note
    * that if the underlying TCP connection cannot be established, the OS-wide TCP connection timeout
@@ -2236,3 +2337,5 @@ export default class JiraApi {
     })));
   }
 }
+
+export { request };
